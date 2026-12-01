@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  ChevronRight, AlertTriangle, Save, Check, PlusCircle, Search, Trash2, ChevronDown, ChevronUp, Edit3, Copy
+  ChevronRight, AlertTriangle, Save, Check, PlusCircle, Search, Trash2, ChevronDown, ChevronUp, Edit3, Copy, FileSpreadsheet
 } from "lucide-react";
 import {
   C, FONT_DISPLAY, FONT_SANS, Card, Button, Field, TInput, TSelect, TTextArea,
@@ -9,6 +9,7 @@ import {
 } from "../components/ui";
 import { FRETE_PAGADORES } from "../defaults";
 import { useTicketFilters, FilterBar, statusColor } from "./DashboardView";
+import { exportSacExcel } from "../utils/exportExcel";
 
 function ErrorText({ children }: { children: React.ReactNode }) {
   return <div style={{ color: C.danger, fontSize: 11.5, marginTop: 2, fontWeight: 600 }}>{children}</div>;
@@ -133,6 +134,7 @@ export function AtendimentosView({
   initialQuickTab?: string;
 }) {
   const [quickTab, setQuickTab] = useState(initialQuickTab);
+  const [exportingExcel, setExportingExcel] = useState(false);
   const { filters, set, clear, filtered, anosDisponiveis } = useTicketFilters(tickets, config);
 
   const counts = useMemo(() => {
@@ -240,9 +242,35 @@ export function AtendimentosView({
           })}
         </div>
 
-        <Button variant="primary" icon={PlusCircle} onClick={onNew}>
-          Novo Atendimento
-        </Button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Button
+            variant="secondary"
+            icon={FileSpreadsheet}
+            disabled={exportingExcel || (quickTab === "clientes" ? tickets.length === 0 : listToShow.length === 0)}
+            onClick={async () => {
+              setExportingExcel(true);
+              try {
+                const targetList = quickTab === "clientes" ? tickets : listToShow;
+                const activeTabObj = quickTabs.find((q) => q.id === quickTab);
+                await exportSacExcel({
+                  tickets: targetList,
+                  periodoLabel: `Filtro: ${activeTabObj?.label || "Todos"} (${targetList.length} registro(s))`,
+                  fileNamePrefix: `atendimentos-sac-viadoterno-${quickTab}`,
+                });
+              } catch (err) {
+                console.error("Erro ao exportar Excel:", err);
+                window.alert("Não foi possível gerar a planilha Excel. Tente novamente.");
+              } finally {
+                setExportingExcel(false);
+              }
+            }}
+          >
+            {exportingExcel ? "Gerando Excel..." : "Exportar Excel"}
+          </Button>
+          <Button variant="primary" icon={PlusCircle} onClick={onNew}>
+            Novo Atendimento
+          </Button>
+        </div>
       </div>
 
       {quickTab === "clientes" ? (

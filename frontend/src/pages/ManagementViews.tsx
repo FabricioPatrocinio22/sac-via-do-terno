@@ -4,7 +4,7 @@ import {
 } from "recharts";
 import {
   Download, Smile, PlusCircle, Save, Check, CircleDot, Plus, Edit3,
-  Trash2, EyeOff, Eye, ShieldCheck, Search, Copy
+  Trash2, EyeOff, Eye, ShieldCheck, Search, Copy, FileSpreadsheet
 } from "lucide-react";
 import {
   C, BRAND, FONT_SANS, FONT_MONO, Card, KpiCard, Button, Field, TInput, TSelect,
@@ -12,6 +12,7 @@ import {
 } from "../components/ui";
 import { PERMS, uid } from "../defaults";
 import { daysBetween } from "./DashboardView";
+import { exportSacExcel, exportNpsExcel } from "../utils/exportExcel";
 
 export function RelatoriosHubView({
   tickets,
@@ -81,7 +82,7 @@ export function RelatoriosHubView({
         })}
       </div>
 
-      {section === "relatorios" && <RelatoriosView tickets={tickets} config={config} />}
+      {section === "relatorios" && <RelatoriosView tickets={tickets} config={config} surveys={surveys} />}
       {section === "nps" && (
         <NpsView
           tickets={tickets}
@@ -97,11 +98,12 @@ export function RelatoriosHubView({
   );
 }
 
-export function RelatoriosView({ tickets }: { tickets: any[]; config: any }) {
+export function RelatoriosView({ tickets, surveys = [] }: { tickets: any[]; config: any; surveys?: any[] }) {
   const [tipo, setTipo] = useState("mensal");
+  const [exporting, setExporting] = useState(false);
 
   const dados = useMemo(() => {
-    const dias = tipo === "semanal" ? 7 : tipo === "todos" ? 99999 : 30;
+    const dias = tipo === "semanal" ? 7 : tipo === "trimestral" ? 90 : tipo === "todos" ? 99999 : 30;
     const now = new Date();
     const atual = tickets.filter((t) => daysBetween(t.dataAbertura, now) <= dias);
     const anterior =
@@ -134,60 +136,48 @@ export function RelatoriosView({ tickets }: { tickets: any[]; config: any }) {
     ? Math.round(((dados.atual.length - dados.anterior.length) / dados.anterior.length) * 100)
     : null;
 
-  const exportCsv = () => {
-    const headers = [
-      "Protocolo", "Data Abertura", "Cliente", "Telefone", "CEP", "Cidade", "Estado", "Pedido", "Setor",
-      "Vendedor", "Tipo", "Categoria", "Status", "Prioridade", "Valor Envolvido",
-      "Valor Frete", "Frete Pago Por", "Defeito Fabricacao", "NPS"
-    ];
-    const rows = dados.atual.map((t) => [
-      t.protocolo,
-      fmtDate(t.dataAbertura),
-      `"${(t.cliente || "").replace(/"/g, '""')}"`,
-      t.telefone || "",
-      t.cep || "",
-      `"${(t.cidade || "").replace(/"/g, '""')}"`,
-      t.estado || "",
-      t.pedido || "",
-      t.setor || "",
-      t.vendedor || "",
-      t.tipo || "",
-      `"${(t.categoria || "").replace(/"/g, '""')}"`,
-      t.status || "",
-      t.prioridade || "",
-      t.valorEnvolvido || 0,
-      t.valorFrete || 0,
-      t.fretePagoPor || "",
-      t.defeitoFabricacao ? "Sim" : "Não",
-      t.nps ?? "",
-    ]);
-    const csv = "\uFEFF" + [headers.join(";"), ...rows.map((r) => r.join(";"))].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `relatorio-sac-viadoterno-${tipo}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const periodoLabels: Record<string, string> = {
+    semanal: "Últimos 7 dias",
+    mensal: "Últimos 30 dias",
+    trimestral: "Últimos 90 dias",
+    todos: "Todo o histórico",
+  };
+
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      await exportSacExcel({
+        tickets: dados.atual,
+        surveys,
+        periodoLabel: periodoLabels[tipo] || tipo,
+        fileNamePrefix: `relatorio-sac-viadoterno-${tipo}`,
+      });
+    } catch (err) {
+      console.error("Erro ao gerar planilha Excel:", err);
+      window.alert("Não foi possível gerar a planilha Excel. Tente novamente.");
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
         <div style={{ fontSize: 13.5, color: C.inkSoft }}>
-          Escolha o período e baixe os atendimentos para abrir no Excel se desejar
+          Escolha o período e exporte a planilha completa do Excel (.xlsx) com Atendimentos, Resumo e Pesquisas NPS
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <TSelect value={tipo} onChange={(e) => setTipo(e.target.value)} style={{ width: 170 }}>
             <option value="semanal">Últimos 7 dias</option>
             <option value="mensal">Últimos 30 dias</option>
+            <option value="trimestral">Últimos 90 dias</option>
             <option value="todos">Todo o histórico</option>
           </TSelect>
           <Button size="sm" variant="secondary" icon={Download} onClick={() => window.print()}>
             Imprimir / PDF
           </Button>
-          <Button size="sm" variant="primary" icon={Download} onClick={exportCsv}>
-            Baixar Planilha (Excel/CSV)
+          <Button size="sm" variant="primary" icon={FileSpreadsheet} disabled={exporting} onClick={handleExportExcel}>
+            {exporting ? "Gerando Excel..." : "Exportar Excel (.xlsx)"}
           </Button>
         </div>
       </div>
@@ -481,9 +471,16 @@ function PesquisasNpsTab({
       <Card
         title="Controle de Pesquisas Enviadas"
         right={
-          <Button size="sm" variant="primary" icon={PlusCircle} onClick={() => setModalOpen(true)}>
-            Registrar Pesquisa
-          </Button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {surveys.length > 0 && (
+              <Button size="sm" variant="secondary" icon={FileSpreadsheet} onClick={() => exportNpsExcel(surveys)}>
+                Exportar Excel
+              </Button>
+            )}
+            <Button size="sm" variant="primary" icon={PlusCircle} onClick={() => setModalOpen(true)}>
+              Registrar Pesquisa
+            </Button>
+          </div>
         }
         style={{ padding: 0, overflow: "hidden" }}
       >
