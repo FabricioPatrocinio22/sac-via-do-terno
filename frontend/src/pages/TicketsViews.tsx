@@ -7,7 +7,15 @@ import {
   Badge, ProtocolTag, EmptyState, Modal, fmtCurrency, fmtDate, fmtDateTime,
   WHATSAPP_ICON_URL, buildWhatsAppLink
 } from "../components/ui";
-import { FRETE_PAGADORES } from "../defaults";
+import {
+  FRETE_PAGADORES,
+  ensureDefaultTipos,
+  extractOutrosTexto,
+  normalizeTipoBase,
+  parseTipos,
+  serializeTipos,
+  ticketHasAnyTipo,
+} from "../defaults";
 import { useTicketFilters, FilterBar, statusColor } from "./DashboardView";
 import { exportSacExcel } from "../utils/exportExcel";
 
@@ -44,8 +52,16 @@ const TIPO_ICONS: Record<string, string> = {
   "Troca": "🔄",
   "Devolução": "📦",
   "Estorno": "💰",
+  "Abateu em boleto": "🧾",
+  "Erro do consultor": "🧑‍💼",
+  "Cancelamento": "❌",
+  "Sob medida": "📐",
   "Reclamação": "⚠️",
+  "Reclame Aqui": "📢",
   "Dúvida": "💬",
+  "Elogio": "🌟",
+  "Solicitação": "📋",
+  "Outros": "📝",
   "Suporte Pós-Venda": "🤝",
   "Ajuste Comercial": "✂️",
 };
@@ -64,8 +80,16 @@ export function TicketRow({ t, config, onOpen }: { t: any; config: any; onOpen: 
         {t.telefone && <div style={{ fontSize: 11.5, color: C.inkSoft }}>{t.telefone}</div>}
       </td>
       <td>
-        <div style={{ fontWeight: 600 }}>
-          {TIPO_ICONS[t.tipo] || "📌"} {t.tipo}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+          {parseTipos(t.tipo).map((item, idx) => {
+            const base = normalizeTipoBase(item);
+            return (
+              <span key={`${item}_${idx}`} style={{ fontWeight: 600, fontSize: 12.5 }}>
+                {idx > 0 && <span style={{ color: C.inkSoft, marginRight: 4 }}>·</span>}
+                {TIPO_ICONS[base] || "📌"} {item}
+              </span>
+            );
+          })}
         </div>
         <div style={{ fontSize: 11.5, color: C.inkSoft }}>{t.categoria}</div>
       </td>
@@ -141,8 +165,10 @@ export function AtendimentosView({
     const isFinal = (s: string) => ["Resolvido", "Finalizado", "Cancelado", "Recusado"].includes(s);
     const abertos = filtered.filter((t) => !isFinal(t.status));
     const atrasados = abertos.filter((t) => new Date(t.prazo) < new Date());
-    const trocas = filtered.filter((t) => ["Troca", "Devolução", "Estorno"].includes(t.tipo));
-    const reclamacoes = filtered.filter((t) => t.tipo === "Reclamação" || t.categoria === "Cliente Insatisfeito");
+    const trocas = filtered.filter((t) => ticketHasAnyTipo(t, ["Troca", "Devolução", "Estorno"]));
+    const reclamacoes = filtered.filter(
+      (t) => ticketHasAnyTipo(t, ["Reclamação", "Reclame Aqui"]) || t.categoria === "Cliente Insatisfeito"
+    );
     const concluidos = filtered.filter((t) => isFinal(t.status));
     const clientesUnicos = new Set(tickets.map((t) => t.cliente)).size;
     return {
@@ -160,8 +186,12 @@ export function AtendimentosView({
     const isFinal = (s: string) => ["Resolvido", "Finalizado", "Cancelado", "Recusado"].includes(s);
     if (quickTab === "abertos") return filtered.filter((t) => !isFinal(t.status));
     if (quickTab === "atrasados") return filtered.filter((t) => !isFinal(t.status) && new Date(t.prazo) < new Date());
-    if (quickTab === "trocas") return filtered.filter((t) => ["Troca", "Devolução", "Estorno"].includes(t.tipo));
-    if (quickTab === "reclamacoes") return filtered.filter((t) => t.tipo === "Reclamação" || t.categoria === "Cliente Insatisfeito");
+    if (quickTab === "trocas") return filtered.filter((t) => ticketHasAnyTipo(t, ["Troca", "Devolução", "Estorno"]));
+    if (quickTab === "reclamacoes") {
+      return filtered.filter(
+        (t) => ticketHasAnyTipo(t, ["Reclamação", "Reclame Aqui"]) || t.categoria === "Cliente Insatisfeito"
+      );
+    }
     if (quickTab === "concluidos") return filtered.filter((t) => isFinal(t.status));
     return filtered;
   }, [filtered, quickTab]);
@@ -354,7 +384,8 @@ export function NovoAtendimentoView({
     loja: config.lojas[0] || "",
     setor: config.setores[0] || "",
     vendedor: config.vendedores[0] || "",
-    tipo: config.tipos[0] || "Troca",
+    tipos: [ensureDefaultTipos(config.tipos)[0] || "Troca"] as string[],
+    outrosTexto: "",
     categoria: config.categorias[0] || "",
     descricao: "",
     prioridade: "Média",
@@ -379,6 +410,18 @@ export function NovoAtendimentoView({
 
   const set = (k: string, v: any) => setForm((f: any) => ({ ...f, [k]: v }));
 
+  const toggleTipo = (t: string) => {
+    setForm((f: any) => {
+      const current: string[] = Array.isArray(f.tipos) ? f.tipos : [];
+      const exists = current.includes(t);
+      const next = exists ? current.filter((x) => x !== t) : [...current, t];
+      return { ...f, tipos: next };
+    });
+    if (errors.tipo) {
+      setErrors((e) => ({ ...e, tipo: "" }));
+    }
+  };
+
   const checkDuplicate = (pedido: string) => {
     if (!pedido) {
       setDupWarning(null);
@@ -392,6 +435,9 @@ export function NovoAtendimentoView({
     const errs: Record<string, string> = {};
     if (!form.cliente.trim()) errs.cliente = "Digite o nome do cliente";
     if (!form.pedido.trim()) errs.pedido = "Digite o número do pedido";
+    if (!Array.isArray(form.tipos) || form.tipos.length === 0) {
+      errs.tipo = "Selecione pelo menos uma opção do que o cliente solicitou";
+    }
     if (!form.descricao.trim()) errs.descricao = "Conte resumidamente o que aconteceu";
 
     if (showFrete && Number(form.valorFrete) > 0 && !form.fretePagoPor) {
@@ -419,8 +465,11 @@ export function NovoAtendimentoView({
     const prazo = new Date();
     prazo.setDate(prazo.getDate() + prazoDias);
 
+    const { tipos: selectedTipos, outrosTexto, ...restForm } = form;
+
     onCreate({
-      ...form,
+      ...restForm,
+      tipo: serializeTipos(selectedTipos, outrosTexto),
       motivo: form.categoria,
       valorPedido: Number(form.valorPedido) || 0,
       valorEnvolvido: Number(form.valorEnvolvido || form.valorPedido) || 0,
@@ -653,17 +702,22 @@ export function NovoAtendimentoView({
         </Card>
 
         {/* PASSO 2: O QUE O CLIENTE PRECISA? */}
-        <Card title="2. Como podemos ajudar o cliente?" subtitle="Escolha o tipo de solicitação e conte o que aconteceu">
+        <Card title="2. Como podemos ajudar o cliente?" subtitle="Selecione 1 ou mais tipos de solicitação e conte o que aconteceu">
           <div style={{ display: "grid", gap: 16 }}>
-            <Field label="O que o cliente solicitou?" required>
+            <Field
+              label={`O que o cliente solicitou? (Selecione 1 ou mais)${
+                form.tipos.length > 1 ? ` — ${form.tipos.length} selecionadas` : ""
+              }`}
+              required
+            >
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                {config.tipos.map((t: string) => {
-                  const selected = form.tipo === t;
+                {ensureDefaultTipos(config.tipos).map((t: string) => {
+                  const selected = form.tipos.includes(t);
                   return (
                     <button
                       key={t}
                       type="button"
-                      onClick={() => set("tipo", t)}
+                      onClick={() => toggleTipo(t)}
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
@@ -682,11 +736,23 @@ export function NovoAtendimentoView({
                     >
                       <span style={{ fontSize: 16 }}>{TIPO_ICONS[t] || "📌"}</span>
                       <span>{t}</span>
+                      {selected && <span style={{ fontSize: 12, fontWeight: 800 }}>✓</span>}
                     </button>
                   );
                 })}
               </div>
+              {errors.tipo && <ErrorText>{errors.tipo}</ErrorText>}
             </Field>
+
+            {form.tipos.includes("Outros") && (
+              <Field label="Qual outra solicitação? (opcional)">
+                <TInput
+                  value={form.outrosTexto}
+                  onChange={(e) => set("outrosTexto", e.target.value)}
+                  placeholder="Ex: Ajuste na manga, envio de nota fiscal, dúvida sobre entrega..."
+                />
+              </Field>
+            )}
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1.2fr", gap: 14 }}>
               <Field label="Qual o motivo principal?" required>
@@ -1078,13 +1144,15 @@ export function DetalheView({
     valorEnvolvido: "",
     setor: "",
     vendedor: "",
-    tipo: "",
+    tipos: [] as string[],
+    outrosTexto: "",
     categoria: "",
     prioridade: "Média",
     descricao: "",
   });
 
   const openEditModal = () => {
+    const parsedTipos = Array.from(new Set(parseTipos(ticket.tipo).map(normalizeTipoBase)));
     setEditForm({
       cliente: ticket.cliente || "",
       telefone: ticket.telefone || "",
@@ -1100,7 +1168,8 @@ export function DetalheView({
       valorEnvolvido: ticket.valorEnvolvido ?? "",
       setor: ticket.setor || config.setores[0] || "",
       vendedor: ticket.vendedor || config.vendedores[0] || "",
-      tipo: ticket.tipo || config.tipos[0] || "Troca",
+      tipos: parsedTipos.length > 0 ? parsedTipos : [ensureDefaultTipos(config.tipos)[0] || "Troca"],
+      outrosTexto: extractOutrosTexto(ticket.tipo),
       categoria: ticket.categoria || config.categorias[0] || "",
       prioridade: ticket.prioridade || "Média",
       descricao: ticket.descricao || "",
@@ -1108,9 +1177,22 @@ export function DetalheView({
     setEditModalOpen(true);
   };
 
+  const toggleEditTipo = (t: string) => {
+    setEditForm((f: any) => {
+      const current: string[] = Array.isArray(f.tipos) ? f.tipos : [];
+      const exists = current.includes(t);
+      const next = exists ? current.filter((x) => x !== t) : [...current, t];
+      return { ...f, tipos: next };
+    });
+  };
+
   const handleSaveEdit = () => {
     if (!editForm.cliente.trim() || !editForm.pedido.trim() || !editForm.descricao.trim()) {
       alert("Por favor, preencha os campos obrigatórios: Nome do Cliente, Nº do Pedido e Relato.");
+      return;
+    }
+    if (!Array.isArray(editForm.tipos) || editForm.tipos.length === 0) {
+      alert("Selecione pelo menos uma opção em 'O que o cliente solicitou?'.");
       return;
     }
     const valPed = Number(editForm.valorPedido) || 0;
@@ -1131,7 +1213,7 @@ export function DetalheView({
         valorEnvolvido: valEnv,
         setor: editForm.setor,
         vendedor: editForm.vendedor,
-        tipo: editForm.tipo,
+        tipo: serializeTipos(editForm.tipos, editForm.outrosTexto),
         categoria: editForm.categoria,
         motivo: editForm.categoria,
         prioridade: editForm.prioridade,
@@ -1607,17 +1689,55 @@ export function DetalheView({
             </Field>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-            <Field label="Tipo de Solicitação" required>
-              <TSelect
-                value={editForm.tipo}
-                onChange={(e) => setEditForm((f: any) => ({ ...f, tipo: e.target.value }))}
-              >
-                {config.tipos.map((t: string) => (
-                  <option key={t} value={t}>{t}</option>
-                ))}
-              </TSelect>
+          <Field
+            label={`O que o cliente solicitou? (Selecione 1 ou mais)${
+              (editForm.tipos || []).length > 1 ? ` — ${editForm.tipos.length} selecionadas` : ""
+            }`}
+            required
+          >
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {ensureDefaultTipos(config.tipos).map((t: string) => {
+                const selected = (editForm.tipos || []).includes(t);
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => toggleEditTipo(t)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "7px 12px",
+                      borderRadius: 8,
+                      border: `1.5px solid ${selected ? C.wine : C.border}`,
+                      background: selected ? C.wineSoft : "#fff",
+                      color: selected ? C.wine : C.ink,
+                      fontWeight: selected ? 700 : 600,
+                      fontSize: 12.5,
+                      cursor: "pointer",
+                      fontFamily: FONT_SANS,
+                    }}
+                  >
+                    <span>{TIPO_ICONS[t] || "📌"}</span>
+                    <span>{t}</span>
+                    {selected && <span style={{ fontSize: 11, fontWeight: 800 }}>✓</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+
+          {(editForm.tipos || []).includes("Outros") && (
+            <Field label="Qual outra solicitação? (opcional)">
+              <TInput
+                value={editForm.outrosTexto || ""}
+                onChange={(e) => setEditForm((f: any) => ({ ...f, outrosTexto: e.target.value }))}
+                placeholder="Ex: Ajuste na manga, envio de nota fiscal..."
+              />
             </Field>
+          )}
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <Field label="Motivo / Categoria" required>
               <TSelect
                 value={editForm.categoria}

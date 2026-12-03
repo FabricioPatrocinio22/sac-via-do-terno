@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS sac_tickets (
   loja VARCHAR(80),
   setor VARCHAR(80),
   vendedor VARCHAR(100),
-  tipo VARCHAR(80),
+  tipo TEXT,
   motivo VARCHAR(120),
   categoria VARCHAR(120),
   descricao TEXT,
@@ -113,11 +113,12 @@ export async function ensureSchema() {
   // Remove CREATE EXTENSION caso o pooler/role seja restrito; pgcrypto já vem ativo ou não é exigido após criação
   const sql = rawSql.replace(/CREATE EXTENSION IF NOT EXISTS pgcrypto;\s*/gi, "");
   await pool.query(sql);
-  // Garante colunas cep/cidade/estado e RLS ativo em todas as tabelas do SAC no Supabase
+  // Garante colunas cep/cidade/estado, tipo TEXT e RLS ativo em todas as tabelas do SAC no Supabase
   await pool.query(`
     ALTER TABLE sac_tickets ADD COLUMN IF NOT EXISTS cep VARCHAR(20);
     ALTER TABLE sac_tickets ADD COLUMN IF NOT EXISTS cidade VARCHAR(120);
     ALTER TABLE sac_tickets ADD COLUMN IF NOT EXISTS estado VARCHAR(10);
+    ALTER TABLE sac_tickets ALTER COLUMN tipo TYPE TEXT;
     ALTER TABLE sac_settings ENABLE ROW LEVEL SECURITY;
     ALTER TABLE sac_tickets ENABLE ROW LEVEL SECURITY;
     ALTER TABLE sac_nps_surveys ENABLE ROW LEVEL SECURITY;

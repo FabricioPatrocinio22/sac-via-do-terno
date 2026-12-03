@@ -13,7 +13,7 @@ import {
 import {
   C, LOGO_URL, LOGO_COMPACT_URL, Button, EmptyState, Toast
 } from "./components/ui";
-import { defaultConfig, PERMS, uid } from "./defaults";
+import { defaultConfig, ensureDefaultTipos, PERMS, uid } from "./defaults";
 import { sacApi, setToken } from "./api";
 
 const NAV_ITEMS = [
@@ -378,7 +378,9 @@ export default function App() {
 
     try {
       const data = await sacApi.bootstrap();
-      setConfig({ ...defaultConfig(), ...(data.config || {}) });
+      const mergedConfig = { ...defaultConfig(), ...(data.config || {}) };
+      mergedConfig.tipos = ensureDefaultTipos(mergedConfig.tipos);
+      setConfig(mergedConfig);
       setTickets(data.tickets || []);
       setNpsSurveys(data.npsSurveys || []);
       setAuditLog(data.auditLog || []);

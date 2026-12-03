@@ -3,7 +3,7 @@ export const DEFAULT_LOJAS = ["Matriz", "E-commerce", "Loja Shopping Centro"];
 export const DEFAULT_CANAIS = ["WhatsApp", "Telefone", "E-mail", "Instagram", "Loja física", "Site"];
 export const DEFAULT_TIPOS = [
   "Troca", "Devolução", "Estorno", "Abateu em boleto", "Erro do consultor",
-  "Cancelamento", "Sob medida", "Reclamação", "Dúvida", "Elogio", "Solicitação"
+  "Cancelamento", "Sob medida", "Reclamação", "Reclame Aqui", "Dúvida", "Elogio", "Solicitação", "Outros"
 ];
 export const DEFAULT_CATEGORIAS = [
   "Troca Por Opção Do Cliente", "Cliente Insatisfeito", "Abateu em boleto",

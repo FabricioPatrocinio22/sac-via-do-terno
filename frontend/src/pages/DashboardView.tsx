@@ -8,6 +8,7 @@ import {
   C, BRAND, Card, KpiCard, Button, TInput, TSelect, EmptyState, Badge, ProtocolTag,
   fmtCurrency, fmtDate, FONT_SANS, WHATSAPP_ICON_URL, buildWhatsAppLink
 } from "../components/ui";
+import { normalizeTipoBase, parseTipos, ticketHasTipo } from "../defaults";
 
 export const MESES_PT = [
   "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
@@ -45,7 +46,7 @@ export function useTicketFilters(tickets: any[], _config: any) {
     const now = new Date();
     return tickets.filter((t) => {
       if (filters.setor && t.setor !== filters.setor) return false;
-      if (filters.tipo && t.tipo !== filters.tipo) return false;
+      if (filters.tipo && !ticketHasTipo(t, filters.tipo)) return false;
       if (filters.categoria && t.categoria !== filters.categoria) return false;
       if (filters.status && t.status !== filters.status) return false;
       if (filters.vendedor && t.vendedor !== filters.vendedor) return false;
@@ -300,7 +301,12 @@ export default function DashboardView({
 
   const porTipo = useMemo(() => {
     const map: Record<string, number> = {};
-    filtered.forEach((t) => { map[t.tipo] = (map[t.tipo] || 0) + 1; });
+    filtered.forEach((t) => {
+      const bases = Array.from(new Set(parseTipos(t.tipo).map(normalizeTipoBase)));
+      bases.forEach((base) => {
+        map[base] = (map[base] || 0) + 1;
+      });
+    });
     return Object.entries(map).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
   }, [filtered]);
 
@@ -335,9 +341,9 @@ export default function DashboardView({
   }, [filtered]);
 
   const trocaDevolEstorno = useMemo(() => {
-    const trocas = filtered.filter((t) => t.tipo === "Troca");
-    const devolucoes = filtered.filter((t) => t.tipo === "Devolução");
-    const estornos = filtered.filter((t) => t.tipo === "Estorno");
+    const trocas = filtered.filter((t) => ticketHasTipo(t, "Troca"));
+    const devolucoes = filtered.filter((t) => ticketHasTipo(t, "Devolução"));
+    const estornos = filtered.filter((t) => ticketHasTipo(t, "Estorno"));
     const sum = (arr: any[]) => arr.reduce((s, t) => s + (t.valorEnvolvido || 0), 0);
     return {
       qtdTrocas: trocas.length, valorTrocas: sum(trocas),
@@ -367,16 +373,17 @@ export default function DashboardView({
       if (!map[m]) return;
       map[m].total += 1;
       map[m].valor += t.valorEnvolvido || 0;
-      if (t.tipo === "Troca") map[m].trocas += 1;
-      if (t.tipo === "Devolução") map[m].devolucoes += 1;
+      if (ticketHasTipo(t, "Troca")) map[m].trocas += 1;
+      if (ticketHasTipo(t, "Devolução")) map[m].devolucoes += 1;
     });
     return MESES_PT.map((m) => map[m]);
   }, [filtered]);
 
   const clientesQueMaisTrocaram = useMemo(() => {
     const map: Record<string, { cliente: string; qtd: number; valor: number }> = {};
-    const totalTrocas = filtered.filter((t) => t.tipo === "Troca").length;
-    filtered.filter((t) => t.tipo === "Troca").forEach((t) => {
+    const trocasList = filtered.filter((t) => ticketHasTipo(t, "Troca"));
+    const totalTrocas = trocasList.length;
+    trocasList.forEach((t) => {
       if (!map[t.cliente]) map[t.cliente] = { cliente: t.cliente, qtd: 0, valor: 0 };
       map[t.cliente].qtd += 1;
       map[t.cliente].valor += t.valorEnvolvido || 0;
@@ -389,8 +396,9 @@ export default function DashboardView({
 
   const trocasPorVendedor = useMemo(() => {
     const map: Record<string, { vendedor: string; qtd: number; valor: number }> = {};
-    const totalTrocas = filtered.filter((t) => t.tipo === "Troca").length;
-    filtered.filter((t) => t.tipo === "Troca").forEach((t) => {
+    const trocasList = filtered.filter((t) => ticketHasTipo(t, "Troca"));
+    const totalTrocas = trocasList.length;
+    trocasList.forEach((t) => {
       if (!map[t.vendedor]) map[t.vendedor] = { vendedor: t.vendedor, qtd: 0, valor: 0 };
       map[t.vendedor].qtd += 1;
       map[t.vendedor].valor += t.valorEnvolvido || 0;

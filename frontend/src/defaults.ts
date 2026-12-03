@@ -3,8 +3,61 @@ export const DEFAULT_LOJAS = ["Matriz", "E-commerce", "Loja Shopping Centro"];
 export const DEFAULT_CANAIS = ["WhatsApp", "Telefone", "E-mail", "Instagram", "Loja física", "Site"];
 export const DEFAULT_TIPOS = [
   "Troca", "Devolução", "Estorno", "Abateu em boleto", "Erro do consultor",
-  "Cancelamento", "Sob medida", "Reclamação", "Dúvida", "Elogio", "Solicitação"
+  "Cancelamento", "Sob medida", "Reclamação", "Reclame Aqui", "Dúvida", "Elogio", "Solicitação", "Outros"
 ];
+
+export function ensureDefaultTipos(tipos?: string[]): string[] {
+  const list = Array.isArray(tipos) && tipos.length > 0 ? [...tipos] : [...DEFAULT_TIPOS];
+  ["Reclame Aqui", "Outros"].forEach((item) => {
+    if (!list.includes(item)) list.push(item);
+  });
+  return list;
+}
+
+export function parseTipos(raw?: string | string[] | null): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((x) => String(x || "").trim()).filter(Boolean);
+  }
+  if (!raw) return [];
+  return String(raw)
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+export function normalizeTipoBase(item: string): string {
+  const trimmed = String(item || "").trim();
+  if (trimmed === "Outros" || trimmed.startsWith("Outros:")) return "Outros";
+  return trimmed;
+}
+
+export function ticketHasTipo(ticket: any, target: string): boolean {
+  return parseTipos(ticket?.tipo).map(normalizeTipoBase).includes(target);
+}
+
+export function ticketHasAnyTipo(ticket: any, targets: string[]): boolean {
+  const bases = parseTipos(ticket?.tipo).map(normalizeTipoBase);
+  return targets.some((t) => bases.includes(t));
+}
+
+export function extractOutrosTexto(raw?: string | null): string {
+  const found = parseTipos(raw).find((item) => item.startsWith("Outros:"));
+  return found ? found.slice("Outros:".length).trim() : "";
+}
+
+export function serializeTipos(selected: string[], outrosTexto?: string): string {
+  const unique = Array.from(new Set(selected.map((x) => String(x || "").trim()).filter(Boolean)));
+  const ordered = unique.sort((a, b) => (a === "Outros" ? 1 : b === "Outros" ? -1 : 0));
+  return ordered
+    .map((item) => {
+      if (item === "Outros") {
+        const clean = String(outrosTexto || "").replace(/,/g, ";").trim();
+        return clean ? `Outros: ${clean}` : "Outros";
+      }
+      return item;
+    })
+    .join(", ");
+}
 export const DEFAULT_CATEGORIAS = [
   "Troca Por Opção Do Cliente", "Cliente Insatisfeito", "Abateu em boleto",
   "Problema De Tamanho", "Defeito De Fabricação", "Devolução Por Opção Do Cliente",

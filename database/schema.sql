@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS sac_tickets (
   loja VARCHAR(80),
   setor VARCHAR(80),
   vendedor VARCHAR(100),
-  tipo VARCHAR(80),
+  tipo TEXT,
   motivo VARCHAR(120),
   categoria VARCHAR(120),
   descricao TEXT,

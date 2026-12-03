@@ -181,6 +181,11 @@ app.get("/bootstrap", requireAuth, async (req, res) => {
   ]);
 
   const rawConfig = { ...defaultConfig(), ...(cfgRes.rows[0]?.config || {}) };
+  const tiposAtuais: string[] = Array.isArray(rawConfig.tipos) ? [...rawConfig.tipos] : [...defaultConfig().tipos];
+  ["Reclame Aqui", "Outros"].forEach((item) => {
+    if (!tiposAtuais.includes(item)) tiposAtuais.push(item);
+  });
+  rawConfig.tipos = tiposAtuais;
   const isUserAdmin = (req as any).user?.sacRole === "Administrador" || (req as any).user?.role === "admin";
 
   // Oculta as senhas dos usuários caso quem esteja consultando não seja Administrador
